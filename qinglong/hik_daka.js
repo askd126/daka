@@ -26,6 +26,7 @@ const DEFAULTS = {
 // 请假当天是否照常打卡：false = 请假不打卡，true = 请假也打卡。
 // 这个开关直接改脚本，不通过青龙环境变量配置。
 const ALLOW_LEAVE_DAYS = false;
+const MISSING_CARD_RATE = 0.1;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -276,6 +277,11 @@ const classifyHolidayDate = (date, days) => {
     : false;
   return { isOffDay: Boolean(offDay), isWeekend, weekendPunch, name: offDay?.name || '' };
 };
+
+// 按账号、日期和班次固定抽样：重跑同一任务不会把原定缺卡改成补卡。
+// 上、下班各自独立抽样，因此允许同一天缺一个班次或两个班次都缺。
+const isRandomMissingCard = (accountId, shift, date = new Date()) =>
+  crypto.createHash('sha256').update(`${accountId}:${chinaDateKey(date)}:${shift}:missing-card-v1`).digest().readUInt32BE(0) / 0x100000000 < MISSING_CARD_RATE;
 
 const getChinaHolidayStatus = async (date = new Date()) => {
   const { datesToCheck } = holidayDatesToCheck(date);
@@ -678,6 +684,10 @@ const runAccount = async ({ envName, token }, config, args, shift) => {
     accountLog('检查模式完成：尚未打卡，但不会提交打卡请求');
     return { ...context, status: 'skipped', message: '检查通过，未提交打卡', shortMessage: '检查通过，未提交打卡' };
   }
+  if (isRandomMissingCard(context.accountId || envName, shift)) {
+    accountLog(`命中 ${MISSING_CARD_RATE * 100}% 随机缺卡，本次不提交打卡`);
+    return { ...context, status: 'skipped', message: `随机缺卡（${MISSING_CARD_RATE * 100}%），本次不打卡`, shortMessage: `随机缺卡（${MISSING_CARD_RATE * 100}%）` };
+  }
 
   // 打卡成功后重新读一次今日状态，通知里才会显示打卡后的结果，
   // 否则会出现「打卡成功」和「上班 → 未打卡」并列的矛盾信息。读取失败就退回打卡前的状态。
@@ -925,6 +935,7 @@ module.exports = {
   buildNotificationContent,
   buildPersonalContent,
   classifyHolidayDate,
+  isRandomMissingCard,
   getAccount,
   getConfiguredAccounts,
   getChinaHolidayStatus,

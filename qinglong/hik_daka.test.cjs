@@ -10,7 +10,7 @@ const script = new Module(filename, module);
 script.filename = filename;
 script.paths = Module._nodeModulePaths(__dirname);
 script._compile(fs.readFileSync(filename, 'utf8'), filename);
-const { classifyHolidayDate, isOnLeave } = script.exports;
+const { classifyHolidayDate, isOnLeave, isRandomMissingCard } = script.exports;
 
 test('每个账号从同一时点独立等待，较快账号不等前一个长延时账号，仍按账号顺序汇总', async () => {
   const accounts = ['HIK_DAKA_TOKEN', 'HIK_DAKA_TOKEN_2', 'HIK_DAKA_TOKEN_3'].map(envName => ({ envName }));
@@ -117,6 +117,28 @@ test('独立周末的决定跨班次稳定，长期比例接近 50%', () => {
     weekendDays += 1;
   }
   assert.ok(punchDays / weekendDays > 0.45 && punchDays / weekendDays < 0.55);
+});
+
+test('每个账号的上、下班独立按日期固定抽取约 10% 缺卡，允许全天缺卡', () => {
+  const account = 'account-A';
+  const date = chinaTime('2026-01-01', 8);
+  assert.equal(isRandomMissingCard(account, 'morning', date), isRandomMissingCard(account, 'morning', date));
+  let missedShifts = 0;
+  let allDayMissed = 0;
+  let accountDecisionsDiffer = 0;
+  let totalDays = 0;
+  for (let day = Date.UTC(2026, 0, 1); day < Date.UTC(2036, 0, 1); day += 86400000) {
+    const dateKey = new Date(day).toISOString().slice(0, 10);
+    const morning = isRandomMissingCard(account, 'morning', chinaTime(dateKey, 8));
+    const evening = isRandomMissingCard(account, 'evening', chinaTime(dateKey, 22));
+    missedShifts += Number(morning) + Number(evening);
+    allDayMissed += Number(morning && evening);
+    accountDecisionsDiffer += Number(morning !== isRandomMissingCard('account-B', 'morning', chinaTime(dateKey, 8)));
+    totalDays += 1;
+  }
+  assert.ok(missedShifts / (totalDays * 2) > 0.085 && missedShifts / (totalDays * 2) < 0.115);
+  assert.ok(allDayMissed > 0);
+  assert.ok(accountDecisionsDiffer > 0);
 });
 
 test('跨年相连的周末、补班日和普通工作日按各自规则判断', () => {
